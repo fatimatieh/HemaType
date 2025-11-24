@@ -1,0 +1,54 @@
+name: bloodgroup
+description: "HemaType – Smart Blood Group Scanner (ABO/Rh)"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State management (we'll use later)
+  flutter_riverpod: ^3.0.3
+
+  # Media: camera & gallery
+  camera: ^0.11.2+1
+  image_picker: ^1.2.0
+
+  # Location, permissions, and Google Maps (used in later steps)
+  google_maps_flutter: ^2.13.0
+  geolocator: ^14.0.2
+  permission_handler: ^12.0.1
+
+  # Files, PDF, printing, sharing
+  path_provider: ^2.1.5
+  pdf: ^3.11.3
+  printing: ^5.14.2
+  share_plus: ^12.0.1
+
+  # Loading animation
+  lottie: ^3.3.2
+
+  # On-device ML (TensorFlow Lite)
+  tflite_flutter: ^0.10.4
+
+  # (Optional) iOS icons, harmless to keep
+  cupertino_icons: ^1.0.8
+  provider: ^6.1.5+1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/hero_blood_drop.png
+    - assets/lottie/loading.json
+    - assets/ml/hematype.tflite
+    - assets/ml/labels.txt
