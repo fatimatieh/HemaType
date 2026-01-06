@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "33683714014",
+    "project_id": "hematype-1888f",
+    "storage_bucket": "hematype-1888f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:33683714014:android:34d03c297ef873a2b3b74f",
+        "android_client_info": {
+          "package_name": "com.example.bloodgroup"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCSLJG46CD1Y6wy7NrVGEc6xHGeqzjYMg4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

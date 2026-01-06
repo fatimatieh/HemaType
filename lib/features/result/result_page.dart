@@ -1,291 +1,497 @@
-// lib/features/result/result_page.dart
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/pdf.dart';
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'package:bloodgroup/app_router.dart';
-import 'package:bloodgroup/core/pdf_service.dart';
-import 'package:bloodgroup/core/widgets/hema_scaffold.dart';
-
-class ResultPage extends StatelessWidget {
+class ResultPage extends StatefulWidget {
   const ResultPage({super.key});
 
-  // ABO/RhD compatibility map (simple, static rules)
-  Map<String, Map<String, List<String>>> get _compat => {
-    'O-': {
-      'donateTo': ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'],
-      'receiveFrom': ['O-']
-    },
-    'O+': {
-      'donateTo': ['O+', 'A+', 'B+', 'AB+'],
-      'receiveFrom': ['O-', 'O+']
-    },
-    'A-': {
-      'donateTo': ['A-', 'A+', 'AB-', 'AB+'],
-      'receiveFrom': ['O-', 'A-']
-    },
-    'A+': {
-      'donateTo': ['A+', 'AB+'],
-      'receiveFrom': ['O-', 'O+', 'A-', 'A+']
-    },
-    'B-': {
-      'donateTo': ['B-', 'B+', 'AB-', 'AB+'],
-      'receiveFrom': ['O-', 'B-']
-    },
-    'B+': {
-      'donateTo': ['B+', 'AB+'],
-      'receiveFrom': ['O-', 'O+', 'B-', 'B+']
-    },
-    'AB-': {
-      'donateTo': ['AB-', 'AB+'],
-      'receiveFrom': ['O-', 'A-', 'B-', 'AB-']
-    },
-    'AB+': {
-      'donateTo': ['AB+'],
-      'receiveFrom': [
-        'O-',
-        'O+',
-        'A-',
-        'A+',
-        'B-',
-        'B+',
-        'AB-',
-        'AB+',
-      ]
-    },
-  };
-
   @override
-  Widget build(BuildContext context) {
-    // ✅ Safely read arguments from AnalyzingPage
-    final args =
-    ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+  State<ResultPage> createState() => _ResultPageState();
+}
 
-    final String bloodType = (args?['bloodType'] as String?) ?? 'A+';
-    final double confidence = (args?['confidence'] as double?) ?? 0.92;
+class _ResultPageState extends State<ResultPage> {
+  bool _busy = false;
 
-    final theme = Theme.of(context);
-    final comp = _compat[bloodType] ??
-        {
-          'donateTo': <String>[],
-          'receiveFrom': <String>[],
+  Map<String, List<String>> _compatibility(String bg) {
+    final x = bg.toUpperCase().replaceAll(' ', '');
+    const all = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'];
+
+    switch (x) {
+      case 'O-':
+        return {'donateTo': all, 'receiveFrom': ['O-']};
+      case 'O+':
+        return {
+          'donateTo': ['O+', 'A+', 'B+', 'AB+'],
+          'receiveFrom': ['O-', 'O+']
         };
-
-    return HemaScaffold(
-      title: 'Your Result',
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            // Card with big result
-            Card(
-              elevation: 0,
-              color: theme.colorScheme.primaryContainer.withOpacity(.5),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding:
-                const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                child: Column(
-                  children: [
-                    Text(
-                      'Blood Type',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      bloodType,
-                      style: theme.textTheme.displayMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Confidence: ${(confidence * 100).toStringAsFixed(1)}%',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: Colors.black54,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Short explanation
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'What this means',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _explain(bloodType),
-              style: theme.textTheme.bodyMedium,
-            ),
-
-            const SizedBox(height: 16),
-
-            // Compatibility lists
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: _compatCard(
-                    title: 'You can receive from',
-                    values: comp['receiveFrom']!,
-                    theme: theme,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _compatCard(
-                    title: 'You can donate to',
-                    values: comp['donateTo']!,
-                    theme: theme,
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-
-            // Actions: PDF + Share
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        _savePdf(context, bloodType, confidence),
-                    icon: const Icon(Icons.picture_as_pdf_outlined),
-                    label: const Text('Save as PDF'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () =>
-                        _sharePdf(context, bloodType, confidence),
-                    icon: const Icon(Icons.share_outlined),
-                    label: const Text('Share'),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 16),
-
-            // Button to open donation map
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                icon: const Icon(Icons.location_on_outlined),
-                label: const Text('Find nearby donation centers'),
-                onPressed: () {
-                  Navigator.pushNamed(context, AppRoutes.donationMap);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _compatCard({
-    required String title,
-    required List<String> values,
-    required ThemeData theme,
-  }) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            if (values.isEmpty)
-              Text('—', style: theme.textTheme.bodyMedium)
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: values
-                    .map(
-                      (b) => Chip(
-                    label: Text(b),
-                    side: BorderSide(
-                      color: theme.colorScheme.outlineVariant,
-                    ),
-                  ),
-                )
-                    .toList(),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _explain(String bt) {
-    final abo = bt.replaceAll('+', '').replaceAll('-', '').toUpperCase();
-    final rh = bt.endsWith('+') ? 'RhD positive' : 'RhD negative';
-    return 'Your result suggests you are type $abo ($rh). This is based on the pattern of agglutination reactions in the uploaded image. '
-        'Accuracy is an estimate from the model and should be interpreted with clinical context.';
-  }
-
-  // === PDF + SHARE HELPERS ===
-
-  Future<void> _savePdf(
-      BuildContext context, String bloodType, double confidence) async {
-    try {
-      final file = await PdfService.instance
-          .generateResultPdf(bloodType: bloodType, confidence: confidence);
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('PDF saved: ${file.path.split('/').last}'),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save PDF: $e')),
-        );
-      }
+      case 'A-':
+        return {
+          'donateTo': ['A-', 'A+', 'AB-', 'AB+'],
+          'receiveFrom': ['O-', 'A-']
+        };
+      case 'A+':
+        return {
+          'donateTo': ['A+', 'AB+'],
+          'receiveFrom': ['O-', 'O+', 'A-', 'A+']
+        };
+      case 'B-':
+        return {
+          'donateTo': ['B-', 'B+', 'AB-', 'AB+'],
+          'receiveFrom': ['O-', 'B-']
+        };
+      case 'B+':
+        return {
+          'donateTo': ['B+', 'AB+'],
+          'receiveFrom': ['O-', 'O+', 'B-', 'B+']
+        };
+      case 'AB-':
+        return {
+          'donateTo': ['AB-', 'AB+'],
+          'receiveFrom': ['O-', 'A-', 'B-', 'AB-']
+        };
+      case 'AB+':
+        return {'donateTo': ['AB+'], 'receiveFrom': all};
+      default:
+        return {'donateTo': const [], 'receiveFrom': const []};
     }
   }
 
-  Future<void> _sharePdf(
-      BuildContext context, String bloodType, double confidence) async {
+  Future<Uint8List> _buildPdfBytes({
+    required String bloodGroup,
+    required double confidence,
+    required Uint8List? testImageBytes,
+  }) async {
+    final doc = pw.Document();
+
+    final img = (testImageBytes != null) ? pw.MemoryImage(testImageBytes) : null;
+
+    final compat = _compatibility(bloodGroup);
+    final donateTo = compat["donateTo"]!.join(", ");
+    final receiveFrom = compat["receiveFrom"]!.join(", ");
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        build: (context) => [
+          pw.Text(
+            'HemaType — Blood Group Report',
+            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 12),
+          pw.Container(
+            padding: const pw.EdgeInsets.all(12),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColors.grey),
+              borderRadius: pw.BorderRadius.circular(8),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text('Detected Blood Group:',
+                    style: pw.TextStyle(fontSize: 12, color: PdfColors.grey700)),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  bloodGroup,
+                  style: pw.TextStyle(
+                      fontSize: 28, fontWeight: pw.FontWeight.bold),
+                ),
+                pw.SizedBox(height: 6),
+                pw.Text('Confidence: ${(confidence * 100).toStringAsFixed(1)}%'),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 16),
+          pw.Text('Test Image:',
+              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 8),
+          if (img != null)
+            pw.Container(
+              height: 220,
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: PdfColors.grey),
+                borderRadius: pw.BorderRadius.circular(8),
+              ),
+              child: pw.ClipRRect(
+                horizontalRadius: 8,
+                verticalRadius: 8,
+                child: pw.Image(img, fit: pw.BoxFit.cover),
+              ),
+            )
+          else
+            pw.Text('No image available.'),
+          pw.SizedBox(height: 16),
+          pw.Text('Donation Compatibility (quick guide):',
+              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 8),
+          pw.Text('Who you can donate to: $donateTo'),
+          pw.SizedBox(height: 4),
+          pw.Text('Who can donate to you: $receiveFrom'),
+          pw.SizedBox(height: 20),
+          pw.Text(
+            'Note: This report is generated by an AI-assisted system and should be verified by a medical professional when needed.',
+            style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
+          ),
+        ],
+      ),
+    );
+
+    return doc.save();
+  }
+
+  Future<Uint8List?> _readImageBytes(String? imagePath) async {
+    if (imagePath == null || imagePath.isEmpty) return null;
+    final file = File(imagePath);
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  Future<void> _exportPdf({
+    required String bloodGroup,
+    required double confidence,
+    required String? imagePath,
+  }) async {
+    setState(() => _busy = true);
     try {
-      final file = await PdfService.instance
-          .generateResultPdf(bloodType: bloodType, confidence: confidence);
+      final imgBytes = await _readImageBytes(imagePath);
+      final pdfBytes = await _buildPdfBytes(
+        bloodGroup: bloodGroup,
+        confidence: confidence,
+        testImageBytes: imgBytes,
+      );
+      await Printing.layoutPdf(onLayout: (_) async => pdfBytes);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _sharePdf({
+    required String bloodGroup,
+    required double confidence,
+    required String? imagePath,
+  }) async {
+    setState(() => _busy = true);
+    try {
+      final imgBytes = await _readImageBytes(imagePath);
+      final pdfBytes = await _buildPdfBytes(
+        bloodGroup: bloodGroup,
+        confidence: confidence,
+        testImageBytes: imgBytes,
+      );
+
+      final dir = await getTemporaryDirectory();
+      final file = File(
+          '${dir.path}/hematype_report_${DateTime.now().millisecondsSinceEpoch}.pdf');
+      await file.writeAsBytes(pdfBytes);
 
       await Share.shareXFiles(
         [XFile(file.path)],
-        text: 'My blood type result from HemaType',
+        text: 'HemaType Report — Blood Group: $bloodGroup',
       );
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to share PDF: $e')),
-        );
-      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final args = (ModalRoute.of(context)?.settings.arguments as Map?) ?? {};
+
+    final String? imagePath = args["imagePath"] as String?;
+    final String bloodGroup =
+        (args["bloodGroup"] as String?) ?? (args["bloodType"] as String?) ?? "A+";
+    final double confidence =
+    (args["confidence"] is num) ? (args["confidence"] as num).toDouble() : 0.93;
+
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text("Analysis Result")),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  theme.colorScheme.primary.withOpacity(0.12),
+                  theme.colorScheme.surface,
+                  theme.colorScheme.surface,
+                ],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+            ),
+          ),
+          SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
+                      height: 190,
+                      width: double.infinity,
+                      color: theme.colorScheme.surfaceVariant.withOpacity(0.35),
+                      child: (imagePath != null &&
+                          imagePath.isNotEmpty &&
+                          File(imagePath).existsSync())
+                          ? Image.file(File(imagePath), fit: BoxFit.cover)
+                          : Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.image_outlined,
+                                size: 34,
+                                color: theme.colorScheme.onSurfaceVariant),
+                            const SizedBox(height: 8),
+                            Text(
+                              "No image preview available",
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      color: theme.colorScheme.surface,
+                      boxShadow: [
+                        BoxShadow(
+                          blurRadius: 14,
+                          color: Colors.black.withOpacity(0.06),
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                      border: Border.all(
+                        color: theme.dividerColor.withOpacity(0.35),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Text("Detected blood group",
+                            style: theme.textTheme.titleSmall),
+                        const SizedBox(height: 8),
+                        Text(
+                          bloodGroup,
+                          style: theme.textTheme.displaySmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.verified_outlined, size: 18),
+                            const SizedBox(width: 6),
+                            Text(
+                              "Confidence: ${(confidence * 100).toStringAsFixed(1)}%",
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      "Donation compatibility",
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _CompatibilityCard(bloodGroup: bloodGroup),
+
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _exportPdf(
+                            bloodGroup: bloodGroup,
+                            confidence: confidence,
+                            imagePath: imagePath,
+                          ),
+                          icon: _busy
+                              ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                              : const Icon(Icons.picture_as_pdf),
+                          label: const Text("Export PDF"),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _sharePdf(
+                            bloodGroup: bloodGroup,
+                            confidence: confidence,
+                            imagePath: imagePath,
+                          ),
+                          icon: const Icon(Icons.share),
+                          label: const Text("Share"),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompatibilityCard extends StatelessWidget {
+  final String bloodGroup;
+  const _CompatibilityCard({required this.bloodGroup});
+
+  Map<String, List<String>> _compat(String bg) {
+    final x = bg.toUpperCase().replaceAll(' ', '');
+    const all = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'];
+
+    switch (x) {
+      case 'O-':
+        return {'donateTo': all, 'receiveFrom': ['O-']};
+      case 'O+':
+        return {
+          'donateTo': ['O+', 'A+', 'B+', 'AB+'],
+          'receiveFrom': ['O-', 'O+']
+        };
+      case 'A-':
+        return {
+          'donateTo': ['A-', 'A+', 'AB-', 'AB+'],
+          'receiveFrom': ['O-', 'A-']
+        };
+      case 'A+':
+        return {
+          'donateTo': ['A+', 'AB+'],
+          'receiveFrom': ['O-', 'O+', 'A-', 'A+']
+        };
+      case 'B-':
+        return {
+          'donateTo': ['B-', 'B+', 'AB-', 'AB+'],
+          'receiveFrom': ['O-', 'B-']
+        };
+      case 'B+':
+        return {
+          'donateTo': ['B+', 'AB+'],
+          'receiveFrom': ['O-', 'O+', 'B-', 'B+']
+        };
+      case 'AB-':
+        return {
+          'donateTo': ['AB-', 'AB+'],
+          'receiveFrom': ['O-', 'A-', 'B-', 'AB-']
+        };
+      case 'AB+':
+        return {'donateTo': ['AB+'], 'receiveFrom': all};
+      default:
+        return {'donateTo': const [], 'receiveFrom': const []};
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final data = _compat(bloodGroup);
+    final donateTo = data['donateTo'] ?? const [];
+    final receiveFrom = data['receiveFrom'] ?? const [];
+
+    Widget chips(List<String> items) {
+      if (items.isEmpty) return Text('—', style: theme.textTheme.bodyMedium);
+
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: items
+            .map(
+              (x) => Container(
+            padding:
+            const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceVariant.withOpacity(0.35),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: theme.dividerColor.withOpacity(0.35)),
+            ),
+            child: Text(
+              x,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        )
+            .toList(),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        color: theme.colorScheme.surface,
+        border: Border.all(color: theme.dividerColor.withOpacity(0.35)),
+        boxShadow: [
+          BoxShadow(
+            blurRadius: 14,
+            color: Colors.black.withOpacity(0.05),
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('You can donate to',
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          chips(donateTo),
+          const SizedBox(height: 12),
+          Text('You can receive from',
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          chips(receiveFrom),
+          const SizedBox(height: 10),
+          Text(
+            'Note: This is a quick RBC compatibility guide.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
